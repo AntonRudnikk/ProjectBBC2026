@@ -1,5 +1,6 @@
-
+    
 import tkinter as tk
+import asyncio as asc
 from tkinter import messagebox
 
 
@@ -103,7 +104,7 @@ class Game:
         #само окно строительства
         build_window = tk.Toplevel(self.root)
         build_window.title("Строительство")
-        build_window.geometry("330x290")
+        build_window.geometry("500x500")
         build_window.resizable(False, False)
         build_window.configure(bg="#E5EEDC")
 
@@ -122,9 +123,13 @@ class Game:
         )
 
         buildings = [
-            "Добытчик ресурсов",
-            "Переработчик",
-            "Исследовательский центр"
+            ["⛏️","Шахта"],
+            ["🌳","Лес"],
+            ["🌱","Плантация"],
+            ["🔨","Дробилка"],
+            ["🪚","Нарезчик"],
+            ["💦","Гидрообработчик"],
+            ["🔬","Лаборатория"]
         ]
 
         #выбор вариантов для постройки
@@ -152,13 +157,14 @@ class Game:
 
             #внешний вид меняем
             self.slot_buttons[slot_index].config(
-                text=f"🏠\n{selected_building}",
+                text=f"{selected_building[0]}\n{selected_building[1:]}",
                 bg=self.colors["built"],
                 fg=self.colors["dark_text"],
                 activebackground=self.colors["built"],
                 activeforeground=self.colors["dark_text"],
                 relief="sunken",
-                state="disabled"
+                state="normal",
+                command=lambda index=slot_index: self.building_menu(index)
             )
 
             #обновляем
@@ -180,6 +186,78 @@ class Game:
             cursor="hand2",
             command=confirm_build
         ).pack(pady=20, ipadx=20, ipady=7)
+
+    def building_menu(self, slot_index):
+        """Маленькое меню для уже построенного здания."""
+        building_name = self.buildings[slot_index]
+
+        menu_window = tk.Toplevel(self.root)
+        menu_window.title("Здание")
+        menu_window.geometry("300x220")
+        menu_window.resizable(False, False)
+        menu_window.configure(bg="#E5EEDC")
+        # делаем окно модальным относительно главного
+        menu_window.transient(self.root)
+        menu_window.grab_set()
+
+        tk.Label(
+            menu_window,
+            text=f"{building_name[0]}\n{building_name[1:]}",
+            font=("Arial", 14, "bold"),
+            bg="#E5EEDC",
+            fg="#263D2B",
+            justify="center"
+        ).pack(pady=20)
+
+        def delete_building():
+            # очищаем слот
+            self.buildings[slot_index] = None
+
+            # возвращаем кнопку в исходное состояние
+            self.slot_buttons[slot_index].config(
+                text="+",
+                bg=self.colors["soil"],
+                fg=self.colors["text"],
+                activebackground=self.colors["soil_light"],
+                activeforeground=self.colors["text"],
+                relief="raised",
+                state="normal",
+                command=lambda index=slot_index: self.build_menu(index)
+            )
+
+            self.update_status()
+            menu_window.destroy()
+
+        def do_nothing():
+            menu_window.destroy()
+
+        # кнопка удаления
+        tk.Button(
+            menu_window,
+            text="Удалить здание",
+            font=("Arial", 11, "bold"),
+            bg="#B85C4A",
+            fg="white",
+            activebackground="#9A4636",
+            activeforeground="white",
+            relief="flat",
+            cursor="hand2",
+            command=delete_building
+        ).pack(pady=5, ipadx=15, ipady=5)
+
+        # кнопка "ничего не делать"
+        tk.Button(
+            menu_window,    
+            text="Ничего не делать",
+            font=("Arial", 11),
+            bg="#B9D2A9",
+            fg="#263D2B",
+            activebackground="#A2BD92",
+            activeforeground="#263D2B",
+            relief="flat",
+            cursor="hand2",
+            command=do_nothing
+        ).pack(pady=5, ipadx=15, ipady=5)
 
     def update_status(self):
         print("Обновили")
