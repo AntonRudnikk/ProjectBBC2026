@@ -51,6 +51,7 @@ class Game:
             "Резина": {"icon": "⚫", "price": 10},
             "Пластик": {"icon": "⬛", "price": 15},
             "Вода": {"icon": "💧", "price": 0},
+            "Микросхема": {"icon":"🏼","price":200}
         }
         self.inventory = {name: 0 for name in self.resources}
         self.inventory["Камень"] = 100
@@ -398,12 +399,17 @@ class Game:
             "oil_3": {
                 "icon": "🏭⬛", "name": "Пластиковый экструдер",
                 "input": {"Резина":10,"Кислота":5,"Вода":10}, "output": {"Пластик": 1}, "time": 10,
-                "cost": {"Научная работа": 10,"Провод":160,"Гравированный кристалл":5},
+                "cost": {"Научная работа": 5,"Провод":80,"Кристалл":5},
             },
             "water_1": {
                 "icon": "🚰💧", "name": "Водосборник",
                 "input": {}, "output": {"Вода": 5}, "time": 5,
                 "cost": {"Камень": 10},
+            },
+            "assembler_1": {
+                "icon": "⚙️🏼", "name": "Сборщик микросхем",
+                "input": {"Провод":40,"Гравированный кристалл": 5, "Пластик": 10}, "output": {"Микросхема": 1}, "time": 25,
+                "cost": {"Научная работа": 25, "Провод":160,"Пластик":25,"Пластина":25,"Гравированный кристалл":20},
             },
         }
 
@@ -416,7 +422,7 @@ class Game:
 
         build_window = tk.Toplevel(self.root)
         build_window.title("Строительство")
-        build_window.geometry("520x1200")
+        build_window.geometry("900x1200")
         build_window.resizable(False, False)
         build_window.configure(bg="#E5EEDC")
         build_window.transient(self.root)
