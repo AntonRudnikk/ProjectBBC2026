@@ -25,7 +25,36 @@ class Game:
             "text": "#FFFFFF",
             "dark_text": "#263D2B"
         }
+        # Ресурсы
+        self.resources = {
+            "Камень": {"icon":"🪨","price":2},
+            "Гравий": {"icon":"🪨","price":4},
+            "Песок": {"icon":"⏳","price":5},
+            "Кремний": {"icon":"⚪","price":10},
+            "Кристалл": {"icon":"💎","price":15},
+            "Гравированный кристалл": {"icon":"🧇","price":20},
 
+            "Брево": {"icon":"🪵","price":1},
+            "Доска": {"icon":"🪵","price":3},
+            "Бумага": {"icon":"📄","price":6},
+            "Чертёж": {"icon":"📝","price":6},
+            "Научная работа": {"icon":"🗂️","price":15},
+
+            "Руда": {"icon":"🪨","price":2},
+            "Чистая руда": {"icon":"🫧","price":4},
+            "Медь": {"icon":"🟠","price":7},
+            "Пластина": {"icon":"🟧","price":10},
+            "Провод": {"icon":"➰","price":15},
+
+            "Сырая нефть": {"icon":"🛢️","price":5},
+            "Топливо": {"icon":"⛽","price":20},
+            "Кислота": {"icon":"☣️","price":5},
+            "Резина": {"icon":"⚫","price":10},
+            "Пластик": {"icon":"⬛","price":15},
+
+            "Вода":{"icon":"💧","price":0},
+        }
+        self.inventory = {name: 0 for name in self.resources}
         #данные на начало игры
         self.slots_count = 9
         self.buildings = [None] * self.slots_count
@@ -104,7 +133,7 @@ class Game:
         #само окно строительства
         build_window = tk.Toplevel(self.root)
         build_window.title("Строительство")
-        build_window.geometry("500x500")
+        build_window.geometry("500x1200")
         build_window.resizable(False, False)
         build_window.configure(bg="#E5EEDC")
 
@@ -123,13 +152,126 @@ class Game:
         )
 
         buildings = [
-            ["⛏️","Шахта"],
-            ["🌳","Лес"],
-            ["🌱","Плантация"],
-            ["🔨","Дробилка"],
-            ["🪚","Нарезчик"],
-            ["💦","Гидрообработчик"],
-            ["🔬","Лаборатория"]
+            "mine_1": {
+                "icon": "⛏️🪨","name": "Базовая шахта",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "crusher_1": {
+                "icon": "🔨🪨","name": "Дробилка",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "crusher_2": {
+                "icon": "🛠️🪨","name": "Улучшенная дробилка",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "arc_1": {
+                "icon": "⚡♨️","name": "Дуговая печь",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "crystal_1": {
+                "icon": "💎💎","name": "Наращиватель кристаллов",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "crystal_2": {
+                "icon": "💿💎","name": "Гравировщик",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+
+            "forest_1": {
+                "icon": "🌳🌳","name": "Плантация",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "sawmill_1": {
+                "icon": "🪚🪵","name": "Лесопилка",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "ppress_1": {
+                "icon": "🏭📄","name": "Бумажный комбинат",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "ppress_2": {
+                "icon": "🏭📝","name": "Вторичный БК",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "ppress_3": {
+                "icon": "🏭🗂️","name": "Продвинутый БК",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+
+            "rf_1": {
+                "icon": "🔬📄","name": "Базовый исследовательский центр",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "rf_2": {
+                "icon": "🔬📝","name": "Продвинутый ИЦ",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "rf_3": {
+                "icon": "🔬🗂️","name": "Сверхтехнологичный ИЦ",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+
+            "mine_2": {
+                "icon": "⛏️💎","name": "Продвинутая шахта",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "crusher_3": {
+                "icon": "🫧💎","name": "Промывочная станция",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "furnace_1": {
+                "icon": "🔥♨️","name": "Доменная печь",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "metallurg_1": {
+                "icon": "🗜️💎","name": "Металлургический пресс",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "metallurg_2": {
+                "icon": "✂️➰","name": "Продольный нарезчик",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+
+            "oil_1": {
+                "icon": "⚙️🛢️","name": "Нефтекачка",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "oil_2": {
+                "icon": "🏭🛢️","name": "Мульти-НПЗ",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+            "oil_3": {
+                "icon": "🏭⬛","name": "Пластиковый экструдер",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            },
+
+            "water_1": {
+                "icon": "🚰💧","name": "Водосборник",
+                 "input": {},"output": {"Гравий":"1"},"time": 1,
+                 "cost": {"Камень":1}
+            }
         ]
 
         #выбор вариантов для постройки
@@ -153,11 +295,13 @@ class Game:
             selected_building = building_type.get()
 
             #список зданий дополняем новым зданием
+            print(selected_building)
+            icon, name = selected_building
             self.buildings[slot_index] = selected_building
 
             #внешний вид меняем
             self.slot_buttons[slot_index].config(
-                text=f"{selected_building[0]}\n{selected_building[1:]}",
+                text=f"{icon}\n{name}",
                 bg=self.colors["built"],
                 fg=self.colors["dark_text"],
                 activebackground=self.colors["built"],
@@ -190,6 +334,7 @@ class Game:
     def building_menu(self, slot_index):
         """Маленькое меню для уже построенного здания."""
         building_name = self.buildings[slot_index]
+        icon, name = selected_building
 
         menu_window = tk.Toplevel(self.root)
         menu_window.title("Здание")
@@ -202,7 +347,7 @@ class Game:
 
         tk.Label(
             menu_window,
-            text=f"{building_name[0]}\n{building_name[1:]}",
+            text=f"{icon}\n{name}",
             font=("Arial", 14, "bold"),
             bg="#E5EEDC",
             fg="#263D2B",
