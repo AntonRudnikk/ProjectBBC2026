@@ -1,3 +1,4 @@
+import asyncio
 import tkinter as tk
 from tkinter import messagebox
 
@@ -7,7 +8,7 @@ class Game:
     def __init__(self, root):
         self.root = root
         self.root.title("Симулятор завода")
-        self.root.geometry("900x820")
+        self.root.geometry("1024x1024")
         self.root.resizable(False, False)
         self.root.configure(bg="#263D2B")
 
@@ -23,6 +24,8 @@ class Game:
             "inventory_bg": "#1E2F22",
             "inventory_slot": "#3A5540",
             "error": "#B85C4A",
+            "working": "#A8D5A2",
+            "waiting": "#E8C97A",
         }
 
         self.resources = {
@@ -32,40 +35,145 @@ class Game:
             "Кремний": {"icon": "⚪", "price": 10},
             "Кристалл": {"icon": "💎", "price": 15},
             "Гравированный кристалл": {"icon": "🧇", "price": 20},
-
-            "Брево": {"icon": "🪵", "price": 1},
+            "Бревно": {"icon": "🪵", "price": 1},
             "Доска": {"icon": "🪵", "price": 3},
             "Бумага": {"icon": "📄", "price": 6},
             "Чертёж": {"icon": "📝", "price": 6},
             "Научная работа": {"icon": "🗂️", "price": 15},
-
             "Руда": {"icon": "🪨", "price": 2},
             "Чистая руда": {"icon": "🫧", "price": 4},
             "Медь": {"icon": "🟠", "price": 7},
             "Пластина": {"icon": "🟧", "price": 10},
             "Провод": {"icon": "➰", "price": 15},
-
             "Сырая нефть": {"icon": "🛢️", "price": 5},
             "Топливо": {"icon": "⛽", "price": 20},
             "Кислота": {"icon": "☣️", "price": 5},
             "Резина": {"icon": "⚫", "price": 10},
             "Пластик": {"icon": "⬛", "price": 15},
-
             "Вода": {"icon": "💧", "price": 0},
         }
         self.inventory = {name: 0 for name in self.resources}
-        # стартовый капитал, чтобы можно было построить первое здание
         self.inventory["Камень"] = 100
         self.inventory["Гравий"] = 60
 
         self.slots_count = 9
         self.buildings = [None] * self.slots_count
-
-        # ссылки на виджеты инвентаря: resource_name -> Label
         self.inventory_labels = {}
+
+        # ---- asyncio event loop ----
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
 
         self.create_interface()
         self.refresh_inventory()
+
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._pump_asyncio()
+        self._refresh_building_indicators()
+
+    # ------------------------------------------------------------------
+    # ИНТЕГРАЦИЯ ASYNCIO С TKINTER
+    # ------------------------------------------------------------------
+    def _pump_asyncio(self):
+        """Прокручиваем event loop на один шаг.
+        Все корутины и таймеры (asyncio.sleep) живут в главном потоке,
+        поэтому UI можно обновлять прямо из них."""
+        try:
+            self.loop.call_soon(self.loop.stop)
+            self.loop.run_forever()
+        except (RuntimeError, asyncio.CancelledError):
+            return
+        try:
+            if self.root.winfo_exists():
+                self.root.after(50, self._pump_asyncio)
+        except tk.TclError:
+            pass
+
+    def _on_close(self):
+        try:
+            tasks = [t for t in asyncio.all_tasks(self.loop) if not t.done()]
+            for t in tasks:
+                t.cancel()
+            if tasks:
+                self.loop.run_until_complete(
+                    asyncio.gather(*tasks, return_exceptions=True)
+                )
+        except Exception:
+            pass
+        try:
+            self.loop.close()
+        except Exception:
+            pass
+        self.root.destroy()
+
+    # ------------------------------------------------------------------
+    # ПРОИЗВОДСТВЕННЫЙ ЦИКЛ ЗДАНИЯ
+    # ------------------------------------------------------------------
+    async def _production_loop(self, slot_index):
+        """Бесконечный цикл производства для здания в слоте slot_index."""
+        while True:
+            building = self.buildings[slot_index]
+            if building is None:
+                return
+
+            # берём ресурсы которые идут на вход и выход
+            inputs = {a: b for a, b in (building.get("input") or {}).items()}
+            outputs = {a: b for a, b in (building.get("output") or {}).items()}
+            duration = float(building.get("time", 1) or 1)
+
+            # проверяем входы раз в секунду
+            if inputs:
+                ok, missing, need = self.has_resources(inputs)
+                if not ok:  
+                    building["status"] = f"waiting:{missing}"
+                    await asyncio.sleep(1)
+                    continue
+
+            # цикл производства
+            building["status"] = "working"
+            building["cycle_start"] = self.loop.time()
+            building["cycle_duration"] = duration
+
+            if inputs:
+                self.spend_resources(inputs)
+
+            try:
+                await asyncio.sleep(duration)
+            except asyncio.CancelledError:
+                if inputs:
+                    self.add_resources(inputs)
+                raise
+
+            current = self.buildings[slot_index]
+            if current is None:
+                if inputs:
+                    self.add_resources(inputs)
+                return
+            self.add_resources(outputs)
+
+    def _refresh_building_indicators(self):
+        """Красим кнопки зданий по статусу (работает/ждёт/стартует)."""
+        try:
+            for i, b in enumerate(self.buildings):
+                if b is None:
+                    continue
+                st = b.get("status", "")
+                base = f'{b["icon"]}\n{b["name"]}'
+                if st == "working":
+                    extra, bg = "\n▶️ Работает", self.colors["working"]
+                elif isinstance(st, str) and st.startswith("waiting:"):
+                    res = st.split(":", 1)[1]
+                    extra, bg = f"\n⏸ Ждёт {res}", self.colors["waiting"]
+                else:
+                    extra, bg = "\n🚀 Запуск...", self.colors["built"]
+                self.slot_buttons[i].config(
+                    text=base + extra,
+                    bg=bg,
+                    activebackground=bg,
+                )
+            self.root.after(400, self._refresh_building_indicators)
+        except tk.TclError:
+            pass
 
     # ------------------------------------------------------------------
     # ИНТЕРФЕЙС
@@ -75,114 +183,84 @@ class Game:
         header.pack(fill="x", pady=10)
 
         self.game_field = tk.Frame(
-            self.root,
-            bg=self.colors["grass"],
-            padx=25,
-            pady=25,
-            highlightbackground=self.colors["grass_dark"],
-            highlightthickness=5
+            self.root, bg=self.colors["grass"], padx=25, pady=25,
+            highlightbackground=self.colors["grass_dark"], highlightthickness=5
         )
         self.game_field.pack(pady=10)
 
         self.slot_buttons = []
-
         for i in range(self.slots_count):
             button = tk.Button(
-                self.game_field,
-                text="+",
-                font=("Arial", 13, "bold"),
-                width=17,
-                height=5,
-                bg=self.colors["soil"],
-                fg=self.colors["text"],
+                self.game_field, text="+", font=("Comic Sans MS", 13, "bold"),
+                width=17, height=5,
+                bg=self.colors["soil"], fg=self.colors["text"],
                 activebackground=self.colors["soil_light"],
                 activeforeground=self.colors["text"],
-                relief="raised",
-                bd=4,
-                cursor="hand2",
-                command=lambda index=i: self.build_menu(index)
+                relief="raised", bd=4, cursor="hand2",
+                command=lambda index=i: self.build_menu(index),
             )
             button.grid(row=i // 3, column=i % 3, padx=12, pady=12)
             self.slot_buttons.append(button)
 
-        # нижняя панель — инвентарь
         footer = tk.Frame(self.root, bg=self.colors["background"])
         footer.pack(fill="x", padx=15, pady=10)
 
         tk.Label(
-            footer,
-            text="📦 Инвентарь",
-            font=("Arial", 14, "bold"),
-            bg=self.colors["background"],
-            fg=self.colors["text"]
+            footer, text="Инвентарь",
+            font=("Comic Sans MS", 14, "bold"),
+            bg=self.colors["background"], fg=self.colors["text"],
         ).pack(anchor="w", pady=(0, 6))
 
-        inventory_frame = tk.Frame(footer, bg=self.colors["inventory_bg"], padx=10, pady=10)
+        inventory_frame = tk.Frame(
+            footer, bg=self.colors["inventory_bg"], padx=10, pady=10
+        )
         inventory_frame.pack(fill="x")
 
-        # сетка ресурсов: иконка + количество
         columns = 6
         for idx, (res_name, res_data) in enumerate(self.resources.items()):
             cell = tk.Frame(
-                inventory_frame,
-                bg=self.colors["inventory_slot"],
-                padx=8,
-                pady=4,
-                highlightbackground=self.colors["grass_dark"],
-                highlightthickness=1
+                inventory_frame, bg=self.colors["inventory_slot"],
+                padx=8, pady=4,
+                highlightbackground=self.colors["grass_dark"], highlightthickness=1,
             )
-            cell.grid(row=idx // columns, column=idx % columns, padx=4, pady=4, sticky="nsew")
+            cell.grid(row=idx // columns, column=idx % columns,
+                      padx=4, pady=4, sticky="nsew")
 
             tk.Label(
-                cell,
-                text=res_data["icon"],
-                font=("Arial", 12),
-                bg=self.colors["inventory_slot"],
-                fg=self.colors["text"]
+                cell, text=res_data["icon"], font=("Comic Sans MS", 12),
+                bg=self.colors["inventory_slot"], fg=self.colors["text"],
             ).pack(side="left", padx=(0, 4))
 
             count_label = tk.Label(
-                cell,
-                text="0",
-                font=("Arial", 11, "bold"),
-                bg=self.colors["inventory_slot"],
-                fg=self.colors["text"]
+                cell, text="0", font=("Comic Sans MS", 11, "bold"),
+                bg=self.colors["inventory_slot"], fg=self.colors["text"],
             )
             count_label.pack(side="left")
 
-            # подсказка с названием ресурса
-            cell.bind("<Enter>", lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
-            count_label.bind("<Enter>", lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
+            cell.bind("<Enter>",
+                      lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
+            count_label.bind("<Enter>",
+                             lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
 
             self.inventory_labels[res_name] = count_label
 
-        # растягиваем колонки равномерно
         for c in range(columns):
             inventory_frame.grid_columnconfigure(c, weight=1)
 
     def _show_tooltip(self, widget, text):
-        """tooltip при наведении на ресурс в инвентаре"""
         x = widget.winfo_rootx()
         y = widget.winfo_rooty() + widget.winfo_height() + 4
-
         tooltip = tk.Toplevel(self.root)
         tooltip.wm_overrideredirect(True)
         tooltip.wm_geometry(f"+{x}+{y}")
         tk.Label(
-            tooltip,
-            text=text,
-            font=("Arial", 9),
-            bg="#263D2B",
-            fg="white",
-            padx=6,
-            pady=2,
-            relief="solid",
-            bd=1
+            tooltip, text=text, font=("Comic Sans MS", 9),
+            bg="#263D2B", fg="white", padx=6, pady=2,
+            relief="solid", bd=1,
         ).pack()
         self._tooltip_window = tooltip
-
-        # через 1.5 секунд удаляем
-        self.root.after(1500, lambda: tooltip.winfo_exists() and tooltip.destroy())
+        self.root.after(1500,
+                        lambda: tooltip.winfo_exists() and tooltip.destroy())
 
     # ------------------------------------------------------------------
     # ИНВЕНТАРЬ
@@ -192,20 +270,19 @@ class Game:
             label.config(text=str(self.inventory[res_name]))
 
     def has_resources(self, cost):
-        """проверка на наличие ресурсов"""
         for res, amount in cost.items():
-            if self.inventory.get(res, 0) < amount:
-                return False, res, amount
+            if self.inventory.get(res, 0) < int(amount):
+                return False, res, int(amount)
         return True, None, None
 
     def spend_resources(self, cost):
         for res, amount in cost.items():
-            self.inventory[res] -= amount
+            self.inventory[res] -= int(amount)
         self.refresh_inventory()
 
     def add_resources(self, gain):
         for res, amount in gain.items():
-            self.inventory[res] = self.inventory.get(res, 0) + amount
+            self.inventory[res] = self.inventory.get(res, 0) + int(amount)
         self.refresh_inventory()
 
     # ------------------------------------------------------------------
@@ -215,119 +292,119 @@ class Game:
         return {
             "mine_1": {
                 "icon": "⛏️🪨", "name": "Базовая шахта",
-                "input": {}, "output": {"Камень": "1"}, "time": 1,
-                "cost": {"Камень": 5}
+                "input": {}, "output": {"Камень": 1}, "time": 1,
+                "cost": {"Камень": 5},
             },
             "crusher_1": {
                 "icon": "🔨🪨", "name": "Дробилка",
-                "input": {"Камень": "1"}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 20}
+                "input": {"Камень": 1}, "output": {"Гравий": 1}, "time": 1,
+                "cost": {"Камень": 20,"Вода":10},
             },
             "crusher_2": {
                 "icon": "🛠️🪨", "name": "Улучшенная дробилка",
-                "input": {"Гравий": "1"}, "output": {"Песок": "1"}, "time": 2,
-                "cost": {"Гравий": 20}
+                "input": {"Гравий": 1}, "output": {"Песок": 1}, "time": 2,
+                "cost": {"Гравий": 20,"Камень":20},
             },
             "arc_1": {
                 "icon": "⚡♨️", "name": "Дуговая печь",
-                "input": {"Песок": "20"}, "output": {"Кристалл": "1"}, "time": 5,
-                "cost": {"Песок": 20}
+                "input": {"Песок": 20}, "output": {"Кремний": 1}, "time": 25,
+                "cost": {"Песок": 20,"Гравий":20,"Медь":10},
             },
             "crystal_1": {
                 "icon": "💎💎", "name": "Наращиватель кристаллов",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 6}
+                "input": {"Кремний":2}, "output": {"Кристалл": 5}, "time": 20,
+                "cost": {"Чертёж": 5,"Пластина":10},
             },
             "crystal_2": {
                 "icon": "💿💎", "name": "Гравировщик",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 8}
+                "input": {"Кристалл":1}, "output": {"Гравированный кристалл": 1}, "time": 10,
+                "cost": {"Научная работа":1,"Кристалл":5,"Провод":20},
             },
             "forest_1": {
                 "icon": "🌳🌳", "name": "Плантация",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 3}
+                "input": {"Вода":5}, "output": {"Бревно": 20}, "time": 20,
+                "cost": {"Камень": 10},
             },
             "sawmill_1": {
                 "icon": "🪚🪵", "name": "Лесопилка",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 5}
+                "input": {"Бревно":1}, "output": {"Доска": 2}, "time": 2.5,
+                "cost": {"Медь": 5,"Гравий":20},
             },
             "ppress_1": {
                 "icon": "🏭📄", "name": "Бумажный комбинат",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 6}
+                "input": {"Доска":5}, "output": {"Бумага": 5}, "time": 10,
+                "cost": {"Пластина": 2,"Медь":5},
             },
             "ppress_2": {
                 "icon": "🏭📝", "name": "Вторичный БК",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 8}
+                "input": {"Бумага":5}, "output": {"Чертёж": 2}, "time": 10,
+                "cost": {"Провод":10,"Сырая нефть":100,"Бумага":25},
             },
             "ppress_3": {
                 "icon": "🏭🗂️", "name": "Продвинутый БК",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 10}
+                "input": {"Чертёж":10}, "output": {"Научная работа": 1}, "time": 1,
+                "cost": {"Провод": 100,"Чертёж":25},
             },
             "rf_1": {
                 "icon": "🔬📄", "name": "Базовый исследовательский центр",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 7}
+                "input": {}, "output": {"Гравий": 1}, "time": 1,
+                "cost": {"Камень": 10},
             },
             "rf_2": {
                 "icon": "🔬📝", "name": "Продвинутый ИЦ",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 10}
+                "input": {}, "output": {"Гравий": 1}, "time": 1,
+                "cost": {"Камень": 10},
             },
             "rf_3": {
                 "icon": "🔬🗂️", "name": "Сверхтехнологичный ИЦ",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 15}
+                "input": {}, "output": {"Гравий": 1}, "time": 1,
+                "cost": {"Камень": 10},
             },
             "mine_2": {
                 "icon": "⛏️💎", "name": "Продвинутая шахта",
-                "input": {}, "output": {"Камень": "1","Руда":"1"}, "time": 1,
-                "cost": {"Камень": 12}
+                "input": {}, "output": {"Камень": 1, "Руда": 2}, "time": 2,
+                "cost": {"Гравий": 10,"Бревно":5},
             },
             "crusher_3": {
                 "icon": "🫧💎", "name": "Промывочная станция",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 14}
+                "input": {"Руда":5, "Вода":10}, "output": {"Песок":4,"Чистая руда": 1}, "time": 5,
+                "cost": {"Песок": 20,"Руда":10},
             },
             "furnace_1": {
                 "icon": "🔥♨️", "name": "Доменная печь",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 16}
+                "input": {"Чистая руда": 5, "Бревно":10}, "output": {"Медь": 5}, "time": 10,
+                "cost": {"Камень": 100,"Бревно":100},
             },
             "metallurg_1": {
                 "icon": "🗜️💎", "name": "Металлургический пресс",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 18}
+                "input": {"Медь":1}, "output": {"Пластина": 1}, "time": 0.5,
+                "cost": {"Медь": 20, "Доска":40},
             },
             "metallurg_2": {
                 "icon": "✂️➰", "name": "Продольный нарезчик",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 20}
+                "input": {"Пластина":1}, "output": {"Провод": 8}, "time": 5,
+                "cost": {"Бумага": 10, "Кристалл":10,"Медь":10},
             },
             "oil_1": {
                 "icon": "⚙️🛢️", "name": "Нефтекачка",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 8}
+                "input": {}, "output": {"Сырая нефть": 20}, "time": 2.5,
+                "cost": {"Медь": 10},
             },
             "oil_2": {
                 "icon": "🏭🛢️", "name": "Мульти-НПЗ",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 12}
+                "input": {"Бревно":1,"Сырая нефть": 25}, "output": {"Топливо": 5,"Кислота":3,"Резина":2}, "time": 15,
+                "cost": {"Провод": 40, "Чертёж":10},
             },
             "oil_3": {
                 "icon": "🏭⬛", "name": "Пластиковый экструдер",
-                "input": {}, "output": {"Гравий": "1"}, "time": 1,
-                "cost": {"Камень": 16}
+                "input": {"Резина":10,"Кислота":5,"Вода":10}, "output": {"Пластик": 1}, "time": 10,
+                "cost": {"Научная работа": 10,"Провод":160,"Гравированный кристалл":5},
             },
             "water_1": {
                 "icon": "🚰💧", "name": "Водосборник",
-                "input": {}, "output": {"Вода": "1"}, "time": 1,
-                "cost": {"Камень": 2}
-            }
+                "input": {}, "output": {"Вода": 5}, "time": 5,
+                "cost": {"Камень": 10},
+            },
         }
 
     # ------------------------------------------------------------------
@@ -346,11 +423,9 @@ class Game:
         build_window.grab_set()
 
         tk.Label(
-            build_window,
-            text="Выберите здание",
-            font=("Arial", 16, "bold"),
-            bg="#E5EEDC",
-            fg="#263D2B"
+            build_window, text="Выберите здание",
+            font=("Comic Sans MS", 16, "bold"),
+            bg="#E5EEDC", fg="#263D2B",
         ).pack(pady=18)
 
         buildings_catalog = self.get_buildings_catalog()
@@ -360,23 +435,15 @@ class Game:
             cost_text = ", ".join(f"{k}×{v}" for k, v in data["cost"].items())
             label_text = f'{data["icon"]}  {data["name"]}  ({cost_text})'
 
-            # заранее проверяем доступность — неактивные варианты серые
             ok, _, _ = self.has_resources(data["cost"])
             state = "normal" if ok else "disabled"
 
             tk.Radiobutton(
-                build_window,
-                text=label_text,
-                variable=building_type,
-                value=building_id,
-                font=("Arial", 10),
-                bg="#E5EEDC",
-                fg="#263D2B",
-                activebackground="#E5EEDC",
-                selectcolor="#B9D2A9",
-                state=state,
-                anchor="w",
-                justify="left"
+                build_window, text=label_text, variable=building_type,
+                value=building_id, font=("Comic Sans MS", 10),
+                bg="#E5EEDC", fg="#263D2B", activebackground="#E5EEDC",
+                selectcolor="#B9D2A9", state=state,
+                anchor="w", justify="left",
             ).pack(anchor="w", padx=35, pady=4, fill="x")
 
         def confirm_build():
@@ -390,15 +457,21 @@ class Game:
                 messagebox.showerror(
                     "Недостаточно ресурсов",
                     f"Не хватает: {missing_res} × {missing_amount}\n"
-                    f"У вас: {self.inventory.get(missing_res, 0)}"
+                    f"У вас: {self.inventory.get(missing_res, 0)}",
                 )
                 return
 
-            # списываем ресурсы
             self.spend_resources(data["cost"])
 
             # сохраняем полный словарь здания + id
-            self.buildings[slot_index] = {"id": selected_id, **data}
+            building = {"id": selected_id, **data,
+                        "status": "starting", "task": None}
+            self.buildings[slot_index] = building
+
+            # запускаем корутину-производитель
+            building["task"] = self.loop.create_task(
+                self._production_loop(slot_index)
+            )
 
             self.slot_buttons[slot_index].config(
                 text=f'{data["icon"]}\n{data["name"]}',
@@ -408,23 +481,18 @@ class Game:
                 activeforeground=self.colors["dark_text"],
                 relief="sunken",
                 state="normal",
-                command=lambda index=slot_index: self.building_menu(index)
+                command=lambda index=slot_index: self.building_menu(index),
             )
 
             self.update_status()
             build_window.destroy()
 
         tk.Button(
-            build_window,
-            text="ПОСТРОИТЬ",
-            font=("Arial", 12, "bold"),
-            bg="#578B45",
-            fg="white",
-            activebackground="#416D36",
-            activeforeground="white",
-            relief="flat",
-            cursor="hand2",
-            command=confirm_build
+            build_window, text="ПОСТРОИТЬ",
+            font=("Comic Sans MS", 12, "bold"),
+            bg="#578B45", fg="white",
+            activebackground="#416D36", activeforeground="white",
+            relief="flat", cursor="hand2", command=confirm_build,
         ).pack(pady=20, ipadx=20, ipady=7)
 
     # ------------------------------------------------------------------
@@ -437,7 +505,7 @@ class Game:
 
         menu_window = tk.Toplevel(self.root)
         menu_window.title("Здание")
-        menu_window.geometry("340x380")
+        menu_window.geometry("380x500")
         menu_window.resizable(False, False)
         menu_window.configure(bg="#E5EEDC")
         menu_window.transient(self.root)
@@ -446,68 +514,119 @@ class Game:
         tk.Label(
             menu_window,
             text=f'{building["icon"]}\n{building["name"]}',
-            font=("Arial", 14, "bold"),
-            bg="#E5EEDC",
-            fg="#263D2B",
-            justify="center"
+            font=("Comic Sans MS", 14, "bold"),
+            bg="#E5EEDC", fg="#263D2B", justify="center",
         ).pack(pady=15)
 
         info_lines = []
         if building.get("input"):
-            info_lines.append("Вход: " + ", ".join(f"{a}×{b}" for a, b in building["input"].items()))
+            info_lines.append(
+                "Вход: " + ", ".join(f"{a}×{b}" for a, b in building["input"].items())
+            )
         if building.get("output"):
-            info_lines.append("Выход: " + ", ".join(f"{a}×{b}" for a, b in building["output"].items()))
+            info_lines.append(
+                "Выход: " + ", ".join(f"{a}×{b}" for a, b in building["output"].items())
+            )
         info_lines.append(f'Время на операцию: {building.get("time")} сек.')
         if building.get("cost"):
-            info_lines.append("Стоимость: " + ", ".join(f"{a}×{b}" for a, b in building["cost"].items()))
+            info_lines.append(
+                "Стоимость: " + ", ".join(f"{a}×{b}" for a, b in building["cost"].items())
+            )
 
         tk.Label(
-            menu_window,
-            text="\n".join(info_lines),
-            font=("Arial", 10),
-            bg="#E5EEDC",
-            fg="#263D2B",
-            justify="left"
+            menu_window, text="\n".join(info_lines),
+            font=("Comic Sans MS", 10),
+            bg="#E5EEDC", fg="#263D2B", justify="left",
         ).pack(pady=5)
 
+        # строка прогресса
+        status_var = tk.StringVar(value="🚀 Запуск...")
+        tk.Label(
+            menu_window, textvariable=status_var,
+            font=("Consolas", 11, "bold"),
+            bg="#E5EEDC", fg="#263D2B", justify="center",
+        ).pack(pady=10)
+
+        def poll_status():
+            if not menu_window.winfo_exists():
+                return
+            b = self.buildings[slot_index]
+            if b is None:
+                status_var.set("Здание удалено")
+                return
+            st = b.get("status", "")
+            if st == "working":
+                start = b.get("cycle_start", 0)
+                dur = b.get("cycle_duration", 1) or 1
+                elapsed = self.loop.time() - start
+                progress = max(0.0, min(1.0, elapsed / dur))
+                bar_len = 22
+                filled = int(bar_len * progress)
+                bar = "█" * filled + "░" * (bar_len - filled)
+                status_var.set(
+                    f"⏳ Производство\n[{bar}] {int(progress * 100)}%"
+                )
+            elif isinstance(st, str) and st.startswith("waiting:"):
+                res = st.split(":", 1)[1]
+                status_var.set(f"⏸ Ожидание: {res}\n(нет в инвентаре)")
+            else:
+                status_var.set("🚀 Запуск...")
+            menu_window.after(150, poll_status)
+
+        poll_status()
+
         def delete_building():
-            # возвращаем 50% стоимости
-            refund = {res: max(1, amt // 2) for res, amt in building.get("cost", {}).items()}
+            b = self.buildings[slot_index]
+            if b is None:
+                menu_window.destroy()
+                return
+
+            # 1. Сначала обнуляем слот, чтобы корутина увидела None
+            self.buildings[slot_index] = None
+
+            # 2. Отменяем задачу
+            task = b.get("task")
+            if task and not task.done():
+                task.cancel()
+
+            # 3. Возврат ресурсов
+            refund = {
+                res: max(1, amt // 2)
+                for res, amt in b.get("cost", {}).items()
+            }
             if refund:
                 self.add_resources(refund)
 
-            self.buildings[slot_index] = None
             self.reset_slot(slot_index)
             self.update_status()
             menu_window.destroy()
 
         tk.Button(
-            menu_window,
-            text="Удалить здание (возврат 50%)",
-            font=("Arial", 11, "bold"),
-            bg="#B85C4A",
-            fg="white",
-            activebackground="#9A4636",
-            activeforeground="white",
-            relief="flat",
-            cursor="hand2",
-            command=delete_building
-        ).pack(pady=5, ipadx=15, ipady=5)
+            menu_window, text="Удалить (возврат 50%)",
+            font=("Comic Sans MS", 11, "bold"),
+            bg="#B85C4A", fg="white",
+            activebackground="#9A4636", activeforeground="white",
+            relief="flat", cursor="hand2", command=delete_building,
+        ).pack(pady=6, ipadx=15, ipady=5)
 
+        tk.Button(
+            menu_window, text="Закрыть",
+            font=("Comic Sans MS", 10),
+            bg="#578B45", fg="white",
+            activebackground="#416D36", activeforeground="white",
+            relief="flat", cursor="hand2", command=menu_window.destroy,
+        ).pack(pady=4, ipadx=15, ipady=3)
 
     # ------------------------------------------------------------------
     # ВСПОМОГАТЕЛЬНОЕ
     # ------------------------------------------------------------------
     def reset_slot(self, slot_index):
         self.slot_buttons[slot_index].config(
-            text="+",
-            bg=self.colors["soil"],
-            fg=self.colors["text"],
+            text="+", bg=self.colors["soil"], fg=self.colors["text"],
             activebackground=self.colors["soil_light"],
             activeforeground=self.colors["text"],
-            relief="raised",
-            state="normal",
-            command=lambda index=slot_index: self.build_menu(index)
+            relief="raised", state="normal",
+            command=lambda index=slot_index: self.build_menu(index),
         )
 
     def update_status(self):
