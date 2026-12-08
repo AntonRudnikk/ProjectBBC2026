@@ -206,11 +206,22 @@ class Game:
         footer = tk.Frame(self.root, bg=self.colors["background"])
         footer.pack(fill="x", padx=15, pady=10)
 
+        # footer header - показывает "инвентарь" и сколько денег есть
+        footer_header = tk.Frame(footer, bg=self.colors["background"])
+        footer_header.pack(fill="x", pady=(0, 6))
+
         tk.Label(
-            footer, text="Инвентарь",
+            footer_header, text="Инвентарь",
             font=("Comic Sans MS", 14, "bold"),
             bg=self.colors["background"], fg=self.colors["text"],
-        ).pack(anchor="w", pady=(0, 6))
+        ).pack(side="left")
+
+        self.total_worth_label = tk.Label(
+            footer_header, text="💰 0",
+            font=("Comic Sans MS", 12, "bold"),
+            bg=self.colors["background"], fg=self.colors["waiting"],
+        )
+        self.total_worth_label.pack(side="right")
 
         inventory_frame = tk.Frame(
             footer, bg=self.colors["inventory_bg"], padx=10, pady=10
@@ -238,37 +249,49 @@ class Game:
             )
             count_label.pack(side="left")
 
-            cell.bind("<Enter>",
-                      lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
-            count_label.bind("<Enter>",
-                             lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
+            cell.bind("<Enter>", lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
+            count_label.bind("<Enter>", lambda e, n=res_name, w=cell: self._show_tooltip(w, n))
 
             self.inventory_labels[res_name] = count_label
 
         for c in range(columns):
             inventory_frame.grid_columnconfigure(c, weight=1)
-
+    # tooltip когда наводишься на предмет в инвентаре
     def _show_tooltip(self, widget, text):
         x = widget.winfo_rootx()
         y = widget.winfo_rooty() + widget.winfo_height() + 4
+        price = self.resources.get(text, {}).get("price", 0)
+        count = self.inventory.get(text, 0)
+        total = price * count
+        tooltip_text = f"{text}\nЦена: {price} 💰\nВсего: {count} × {price} = {total} 💰"
+
         tooltip = tk.Toplevel(self.root)
         tooltip.wm_overrideredirect(True)
         tooltip.wm_geometry(f"+{x}+{y}")
         tk.Label(
-            tooltip, text=text, font=("Comic Sans MS", 9),
+            tooltip, text=tooltip_text, font=("Comic Sans MS", 9),
             bg="#263D2B", fg="white", padx=6, pady=2,
-            relief="solid", bd=1,
+            relief="solid", bd=1, justify="left",
         ).pack()
         self._tooltip_window = tooltip
-        self.root.after(1500,
-                        lambda: tooltip.winfo_exists() and tooltip.destroy())
+        self.root.after(1500, lambda: tooltip.winfo_exists() and tooltip.destroy()) 
 
     # ------------------------------------------------------------------
     # ИНВЕНТАРЬ
     # ------------------------------------------------------------------
+
+    def update_total_worth(self):
+        total = sum(
+            self.resources[name]["price"] * self.inventory.get(name, 0)
+            for name in self.resources
+        )
+        if self.total_worth_label is not None:
+            self.total_worth_label.config(text=f"💰 {total}")
+
     def refresh_inventory(self):
         for res_name, label in self.inventory_labels.items():
             label.config(text=str(self.inventory[res_name]))
+        self.update_total_worth()
 
     def has_resources(self, cost):
         for res, amount in cost.items():
