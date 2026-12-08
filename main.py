@@ -32,9 +32,9 @@ class Game:
             "Камень": {"icon": "🪨", "price": 2},
             "Гравий": {"icon": "🪨", "price": 4},
             "Песок": {"icon": "⏳", "price": 5},
-            "Кремний": {"icon": "⚪", "price": 10},
-            "Кристалл": {"icon": "💎", "price": 15},
-            "Гравированный кристалл": {"icon": "🧇", "price": 20},
+            "Кремний": {"icon": "⚪", "price": 25},
+            "Кристалл": {"icon": "💎", "price": 35},
+            "Гравированный кристалл": {"icon": "🧇", "price": 50},
             "Бревно": {"icon": "🪵", "price": 1},
             "Доска": {"icon": "🪵", "price": 3},
             "Бумага": {"icon": "📄", "price": 6},
@@ -44,7 +44,7 @@ class Game:
             "Чистая руда": {"icon": "🫧", "price": 4},
             "Медь": {"icon": "🟠", "price": 7},
             "Пластина": {"icon": "🟧", "price": 10},
-            "Провод": {"icon": "➰", "price": 15},
+            "Провод": {"icon": "➰", "price": 2},
             "Сырая нефть": {"icon": "🛢️", "price": 5},
             "Топливо": {"icon": "⛽", "price": 20},
             "Кислота": {"icon": "☣️", "price": 5},
@@ -54,8 +54,8 @@ class Game:
             "Микросхема": {"icon":"🏼","price":200}
         }
         self.inventory = {name: 0 for name in self.resources}
-        self.inventory["Камень"] = 100
-        self.inventory["Гравий"] = 60
+        # стартовый капитал
+        self.inventory["Камень"] = 20 
 
         self.slots_count = 9
         self.buildings = [None] * self.slots_count
@@ -308,7 +308,7 @@ class Game:
             },
             "arc_1": {
                 "icon": "⚡♨️", "name": "Дуговая печь",
-                "input": {"Песок": 20}, "output": {"Кремний": 1}, "time": 25,
+                "input": {"Песок": 10}, "output": {"Кремний": 1}, "time": 25,
                 "cost": {"Песок": 20,"Гравий":20,"Медь":10},
             },
             "crystal_1": {
@@ -384,7 +384,7 @@ class Game:
             "metallurg_2": {
                 "icon": "✂️➰", "name": "Продольный нарезчик",
                 "input": {"Пластина":1}, "output": {"Провод": 8}, "time": 5,
-                "cost": {"Бумага": 10, "Кристалл":10,"Медь":10},
+                "cost": {"Бумага": 10, "Кремний":10,"Медь":10},
             },
             "oil_1": {
                 "icon": "⚙️🛢️", "name": "Нефтекачка",
@@ -582,30 +582,37 @@ class Game:
         poll_status()
 
         def delete_building():
-            b = self.buildings[slot_index]
-            if b is None:
-                menu_window.destroy()
-                return
+            try:
+                b = self.buildings[slot_index]
+                if b is None:
+                    return
 
-            # 1. Сначала обнуляем слот, чтобы корутина увидела None
-            self.buildings[slot_index] = None
+                # 1. Сначала обнуляем слот, чтобы корутина увидела None
+                self.buildings[slot_index] = None
 
-            # 2. Отменяем задачу
-            task = b.get("task")
-            if task and not task.done():
-                task.cancel()
+                # 2. Отменяем задачу
+                task = b.get("task")
+                if task and not task.done():
+                    task.cancel()
 
-            # 3. Возврат ресурсов
-            refund = {
-                res: max(1, amt // 2)
-                for res, amt in b.get("cost", {}).items()
-            }
-            if refund:
-                self.add_resources(refund)
+                # 3. Возврат ресурсов (половина стоимости)
+                refund = {
+                    res: max(1, amt // 2)
+                    for res, amt in b.get("cost", {}).items()
+                }
+                if refund:
+                    try:
+                        self.add_resources(refund)
+                    except Exception:
+                        pass
 
-            self.reset_slot(slot_index)
-            self.update_status()
-            menu_window.destroy()
+                self.reset_slot(slot_index)
+                self.update_status()
+            finally:
+                try:
+                    menu_window.destroy()
+                except tk.TclError:
+                    pass
 
         tk.Button(
             menu_window, text="Удалить (возврат 50%)",
