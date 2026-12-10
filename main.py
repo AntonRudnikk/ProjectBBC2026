@@ -2,17 +2,16 @@ import asyncio
 import random
 import sqlite3
 import json
-import uuid
 import tkinter as tk
 from tkinter import messagebox
+from pathlib import Path
 
-
-#Пресеты целей для разных уровней сложности
-#При выборе сложности один из пресетов выбираем случайный
+#пресеты целей для разных уровней сложности
+#при выборе сложности один из пресетов выбираем случайный
 GAME_PRESETS = {
     "Лёгкая": [
         {
-            "name": "Первые материалы",
+            "name": "Стартовые материалы",
             "requirements": {"Камень": 100, "Гравий": 50, "Доска": 20}
         },
         {
@@ -22,7 +21,7 @@ GAME_PRESETS = {
     ],
     "Средняя": [
         {
-            "name": "Металлургия",
+            "name": "Металлургия и провода",
             "requirements": {"Медь": 100, "Пластина": 50, "Провод": 100}
         },
         {
@@ -52,10 +51,17 @@ GAME_PRESETS = {
 
 
 class SaveDatabase: #здесь создание субдшки и всё что с ней связано
-    """Работа с SQLite: создание таблицы и запись сохранения."""
+    # SQLite
 
     def __init__(self, database_name="factory_saves.db"):
-        self.connection = sqlite3.connect(database_name)
+        #получаем папку, в которой находится main.py.
+        program_folder = Path(__file__).resolve().parent
+
+        #формируем путь к базе данных в этой же папке.
+        database_path = program_folder / database_name
+
+        #открываем базу или создаём её, если она отсутствует.
+        self.connection = sqlite3.connect(str(database_path))
         self.create_tables()
 
     def create_tables(self):
@@ -78,7 +84,7 @@ class SaveDatabase: #здесь создание субдшки и всё что
 
     def save(self, save_code, game_mode, difficulty, preset_index,
              inventory, buildings, elapsed_seconds, game_completed):
-        #создаём или обновляем сохранение
+        #создаём или обновляем сохранение.
         self.connection.execute(
             """
             INSERT INTO saves (
@@ -106,7 +112,7 @@ class SaveDatabase: #здесь создание субдшки и всё что
         self.connection.commit()
 
     def load(self, save_code):
-        #ищем сохранение и загружаем данные
+        #ищем сохранение и загружаем данные.
         cursor = self.connection.execute(
             """
             SELECT game_mode, difficulty, preset_index,
@@ -149,12 +155,12 @@ class Game:
     ):
         self.root = root
 
-        # Код сохранения: новый генерируется автоматически,
-        # а при загрузке используется введённый игроком код.
-        self.save_code = save_code or uuid.uuid4().hex[:8].upper()
+        if not save_code or not str(save_code).strip():
+            raise ValueError("Для запуска игры необходимо ввести код сохранения.")
+        self.save_code = str(save_code).strip().upper()
         self.save_database = SaveDatabase()
 
-        # Если сохранение найдено, берём режим и сложность из него.
+        #если сохранение найдено, берём режим и сложность из него.
         if saved_state is not None:
             game_mode = saved_state["game_mode"]
             difficulty = saved_state["difficulty"] or "Лёгкая"
@@ -164,8 +170,8 @@ class Game:
         self.game_mode = game_mode
         self.difficulty = difficulty
 
-        # В песочнице цель отсутствует. В режиме заданий используем
-        # сохранённый пресет или случайно выбираем новый для новой игры.
+        #в песочнице цель отсутствует. В режиме заданий используем сохранённый пресет или случайно выбираем новый для новой игры
+
         if self.game_mode == "Песочница":
             self.preset_index = None
             self.current_preset = None
@@ -240,7 +246,7 @@ class Game:
         self.slots_count = 9
         self.buildings = [None] * self.slots_count
 
-        # При загрузке заменяем стартовые значения данными из SQLite.
+        #при загрузке заменяем стартовые значения данными из SQLite.
         if saved_state is not None:
             self.inventory.update(saved_state["inventory"])
             loaded_buildings = saved_state["buildings"]
@@ -275,12 +281,12 @@ class Game:
         self._refresh_building_indicators()
 
     def _restore_buildings(self):
-        """Восстанавливает кнопки построек и запускает их производство."""
+        #восстанавливаем кнопки зданий и их пр-во
         for slot_index, building in enumerate(self.buildings):
             if building is None:
                 continue
 
-            # У сохранённого здания нет действующей asyncio-задачи.
+            #у сохранённого здания нет действующей asyncio-задачи
             building["task"] = self.loop.create_task(
                 self._production_loop(slot_index)
             )
@@ -295,13 +301,12 @@ class Game:
                 command=lambda index=slot_index: self.building_menu(index),
             )
 
-    # ------------------------------------------------------------------
-    # ИНТЕГРАЦИЯ ASYNCIO С TKINTER
-    # ------------------------------------------------------------------
+
+    #-------------------ИНТЕГРАЦИЯ ASYNCIO С TKINTER--------------------------
+
     def _pump_asyncio(self):
-        """Прокручиваем event loop на один шаг.
-        Все корутины и таймеры (asyncio.sleep) живут в главном потоке,
-        поэтому UI можно обновлять прямо из них."""
+        #прокручиваем event loop на один шаг. Все корутины и таймеры(asyncio sleep) живут в главном потоке, поэтому гуишка обновляется прямо на них
+
         try:
             self.loop.call_soon(self.loop.stop)
             self.loop.run_forever()
@@ -314,7 +319,7 @@ class Game:
             pass
 
     def _on_close(self):
-        # Сначала фиксируем время, затем останавливаем задачи производства.
+        #фиксируем время, затем останавливаем задачи пр-ва
         if self.timer_started_at is not None and not self.game_completed:
             self.elapsed_seconds = int(self.loop.time() - self.timer_started_at)
 
@@ -329,8 +334,8 @@ class Game:
         except Exception:
             pass
 
-        # Сохраняем после остановки задач: если производство было в процессе,
-        # его входные ресурсы успеют вернуться в инвентарь.
+        #сохраняем после остановки задач: если производство было в процессе, его входные ресурсы должны вернуться в инвентарь
+
         try:
             self.save_game()
         except Exception as error:
@@ -353,12 +358,12 @@ class Game:
             if building is None:
                 buildings_data.append(None)
             else:
-                # asyncio.Task нельзя записать в JSON, поэтому сохраняем только данные здания.
+                #asyncio.Task нельзя записать в JSON, поэтому сохраняем только данные здания
                 saved_building = {
                     key: value for key, value in building.items()
                     if key != "task"
                 }
-                # При загрузке производство будет запущено заново.
+                #при загрузке сохранения производство будет запущено заново
                 saved_building["status"] = "starting"
                 saved_building.pop("cycle_start", None)
                 saved_building.pop("cycle_duration", None)
@@ -375,16 +380,16 @@ class Game:
             self.game_completed,
         )
 
-    # ------------------------------------------------------------------
-    # СЕКУНДОМЕР ИГРЫ
-    # ------------------------------------------------------------------
+
+    #-------------------------------СЕКУНДОМЕР----------------------------------------
+
     async def _game_timer(self):
-        """Обновляет время игры, не блокируя интерфейс Tkinter."""
+        #обновляем время игры не блокируя tkinter
         while not self.game_completed:
             await asyncio.sleep(1)
 
-            # loop.time() использует монотонные часы: системное время
-            # пользователя не влияет на продолжительность прохождения.
+            #loop.time() использует монотонные часы: системное время
+            #пользователя не влияет на продолжительность прохождения
             self.elapsed_seconds = int(self.loop.time() - self.timer_started_at)
 
             if self.timer_label is not None:
@@ -394,28 +399,28 @@ class Game:
 
     @staticmethod
     def format_time(total_seconds):
-        """Преобразует секунды в формат ЧЧ:ММ:СС."""
+        #преобразуем сукунды в красивенький формат
         hours = total_seconds // 3600
         minutes = (total_seconds % 3600) // 60
         seconds = total_seconds % 60
         return f"{hours:02}:{minutes:02}:{seconds:02}"
 
-    # ------------------------------------------------------------------
-    # ПРОИЗВОДСТВЕННЫЙ ЦИКЛ ЗДАНИЯ
-    # ------------------------------------------------------------------
+
+    #----------------------------ПРОИЗВОДСТВЕННЫЙ ЦИКЛ ЗДАНИЙ---------------------------
+   
     async def _production_loop(self, slot_index):
-        """Бесконечный цикл производства для здания в слоте slot_index."""
+        #бесконечный цикл пр-ва для здания в слоте slot_index
         while True:
             building = self.buildings[slot_index]
             if building is None:
                 return
 
-            # берём ресурсы которые идут на вход и выход
+            #берём ресы которые идут на вход и на вызход
             inputs = {a: b for a, b in (building.get("input") or {}).items()}
             outputs = {a: b for a, b in (building.get("output") or {}).items()}
             duration = float(building.get("time", 1) or 1)
 
-            # проверяем входы раз в секунду
+            #проверяем входы раз в секунду
             if inputs:
                 ok, missing, need = self.has_resources(inputs)
                 if not ok:  
@@ -423,7 +428,7 @@ class Game:
                     await asyncio.sleep(1)
                     continue
 
-            # цикл производства
+            #цикл пр-ва
             building["status"] = "working"
             building["cycle_start"] = self.loop.time()
             building["cycle_duration"] = duration
@@ -446,7 +451,7 @@ class Game:
             self.add_resources(outputs)
 
     def _refresh_building_indicators(self):
-        """Красим кнопки зданий по статусу (работает/ждёт/стартует)."""
+        #тут кнопки зданий красятся по статусу(работаёт/ждёт/стартует)
         try:
             for i, b in enumerate(self.buildings):
                 if b is None:
@@ -469,9 +474,9 @@ class Game:
         except tk.TclError:
             pass
 
-    # ------------------------------------------------------------------
-    # ИНТЕРФЕЙС
-    # ------------------------------------------------------------------
+
+    #----------------------------------ИНТЕРФЕЙС--------------------------------------------
+
     def create_interface(self):
         header = tk.Frame(self.root, bg=self.colors["background"])
         header.pack(fill="x", pady=10)
@@ -587,7 +592,7 @@ class Game:
         footer = tk.Frame(self.root, bg=self.colors["background"])
         footer.pack(fill="x", padx=15, pady=10)
 
-        # Нижняя панель: кнопка открытия инвентаря и общая стоимость ресурсов.
+        #нижняя панель:кнопка открытия инвентаря и общая стоимость ресов
         footer_header = tk.Frame(footer, bg=self.colors["background"])
         footer_header.pack(fill="x", pady=(0, 6))
 
@@ -612,8 +617,8 @@ class Game:
         self.total_worth_label.pack(side="right")
 
     def open_inventory(self):
-        """Открывает отдельное окно со всеми ресурсами игрока."""
-        # Если окно уже открыто, просто выводим его на передний план.
+        #открываем отдельное окно со всеми ресами игрока
+        #если окно открыто выводим его на передний план
         if self.inventory_window is not None and self.inventory_window.winfo_exists():
             self.inventory_window.deiconify()
             self.inventory_window.lift()
@@ -656,7 +661,7 @@ class Game:
         inventory_frame.pack(fill="both", expand=True, padx=15, pady=10)
 
         columns = 4
-        # Создаём отдельную ячейку для каждого типа ресурса.
+        #создание отдельных ячеек для каждого типа ресурсов
         for idx, (res_name, res_data) in enumerate(self.resources.items()):
             cell = tk.Frame(
                 inventory_frame,
@@ -716,12 +721,12 @@ class Game:
         self.refresh_inventory()
 
     def close_inventory(self):
-        """Закрывает окно инвентаря и очищает ссылки на его элементы."""
+        #закрываем окно инвенторя и очищаем ссылки на его элементы
         if self.inventory_window is not None:
             self.inventory_window.destroy()
             self.inventory_window = None
             self.inventory_labels.clear()
-    # tooltip когда наводишься на предмет в инвентаре
+    #tooltip когда наводишься на предмет в инвентаре
     def _show_tooltip(self, widget, text):
         x = widget.winfo_rootx()
         y = widget.winfo_rooty() + widget.winfo_height() + 4
@@ -741,9 +746,7 @@ class Game:
         self._tooltip_window = tooltip
         self.root.after(1500, lambda: tooltip.winfo_exists() and tooltip.destroy()) 
 
-    # ------------------------------------------------------------------
-    # ИНВЕНТАРЬ
-    # ------------------------------------------------------------------
+    #--------------------------------ИНВЕНТАРЬ----------------------------------------------------
 
     def update_total_worth(self):
         total = sum(
@@ -758,14 +761,14 @@ class Game:
             try:
                 label.config(text=str(self.inventory[res_name]))
             except tk.TclError:
-                # На случай, если окно было закрыто средствами оконной системы.
+                #на случай, если окно было закрыто средствами оконной системы
                 self.inventory_labels.pop(res_name, None)
         self.update_total_worth()
         self.update_goal_progress()
 
     def update_goal_progress(self):
-        """Обновляет прогресс целей и проверяет, выполнено ли всё задание."""
-        # В песочнице нет целей и победного условия.
+        #тут обновляется прогресс целей и проверяется, выполено ли задание
+        #в песочнице нет целей и победного условия
         if self.game_mode == "Песочница":
             return
 
@@ -795,7 +798,7 @@ class Game:
                     fg=color,
                 )
 
-        # Победа наступает только при выполнении всех требований.
+        #победа наступает только при выполнении всех требований
         if all_goals_completed:
             self.game_completed = True
             if self.goal_result_label is not None:
@@ -824,9 +827,9 @@ class Game:
             self.inventory[res] = self.inventory.get(res, 0) + int(amount)
         self.refresh_inventory()
 
-    # ------------------------------------------------------------------
-    # ДАННЫЕ ЗДАНИЙ
-    # ------------------------------------------------------------------
+
+    #------------------------ДАННЫЕ ЗДАНИЙ--------------------
+
     def get_buildings_catalog(self):
         return { #тут здания
             "mine_1": {
@@ -884,21 +887,6 @@ class Game:
                 "input": {"Чертёж":10}, "output": {"Научная работа": 1}, "time": 1,
                 "cost": {"Провод": 100,"Чертёж":25},
             },
-            "rf_1": {
-                "icon": "🔬📄", "name": "Базовый исследовательский центр",
-                "input": {}, "output": {"Гравий": 1}, "time": 20,
-                "cost": {"Камень": 10},
-            },
-            "rf_2": {
-                "icon": "🔬📝", "name": "Продвинутый ИЦ",
-                "input": {}, "output": {"Гравий": 1}, "time": 10,
-                "cost": {"Камень": 10},
-            },
-            "rf_3": {
-                "icon": "🔬🗂️", "name": "Сверхтехнологичный ИЦ",
-                "input": {}, "output": {"Гравий": 1}, "time": 5,
-                "cost": {"Камень": 10},
-            },
             "mine_2": {
                 "icon": "⛏️💎", "name": "Продвинутая шахта",
                 "input": {}, "output": {"Камень": 1, "Руда": 2}, "time": 2,
@@ -951,9 +939,8 @@ class Game:
             },
         }
 
-    # ------------------------------------------------------------------
-    # МЕНЮ СТРОИТЕЛЬСТВА
-    # ------------------------------------------------------------------
+
+    #-------------------------------------МЕНЮ СТРОИТЕЛЬСТВА--------------------------------------
     def build_menu(self, slot_index):
         if self.buildings[slot_index] is not None:
             return
@@ -1007,12 +994,12 @@ class Game:
 
             self.spend_resources(data["cost"])
 
-            # сохраняем полный словарь здания + id
+            #сохраняем полный словарь здания + id
             building = {"id": selected_id, **data,
                         "status": "starting", "task": None}
             self.buildings[slot_index] = building
 
-            # запускаем корутину-производитель
+            #запускаем корутину-производитель
             building["task"] = self.loop.create_task(
                 self._production_loop(slot_index)
             )
@@ -1039,9 +1026,9 @@ class Game:
             relief="flat", cursor="hand2", command=confirm_build,
         ).pack(pady=20, ipadx=20, ipady=7)
 
-    # ------------------------------------------------------------------
-    # МЕНЮ ПОСТРОЕННОГО ЗДАНИЯ
-    # ------------------------------------------------------------------
+
+    #--------------------------МЕНЮ ПОСТРОЕННОГО ЗДАНИЯ------------------------------------
+
     def building_menu(self, slot_index):
         building = self.buildings[slot_index]
         if building is None:
@@ -1083,7 +1070,7 @@ class Game:
             bg="#E5EEDC", fg="#263D2B", justify="left",
         ).pack(pady=5)
 
-        # строка прогресса
+        #строка прогресса
         status_var = tk.StringVar(value="🚀 Запуск...")
         tk.Label(
             menu_window, textvariable=status_var,
@@ -1125,15 +1112,15 @@ class Game:
                 if b is None:
                     return
 
-                # 1. Сначала обнуляем слот, чтобы корутина увидела None
+                #1.Сначала обнуляем слот, чтобы корутина увидела None
                 self.buildings[slot_index] = None
 
-                # 2. Отменяем задачу
+                #2.Отменяем задачу
                 task = b.get("task")
                 if task and not task.done():
                     task.cancel()
 
-                # 3. Возврат ресурсов (половина стоимости)
+                #3.Возврат ресурсов (половина стоимости)
                 refund = {
                     res: max(1, amt // 2)
                     for res, amt in b.get("cost", {}).items()
@@ -1168,9 +1155,7 @@ class Game:
             relief="flat", cursor="hand2", command=menu_window.destroy,
         ).pack(pady=4, ipadx=15, ipady=3)
 
-    # ------------------------------------------------------------------
-    # ВСПОМОГАТЕЛЬНОЕ
-    # ------------------------------------------------------------------
+    #-----------------------ВСПОМОГАТЕЛЬНОЕ-------------------------------------------
     def reset_slot(self, slot_index):
         self.slot_buttons[slot_index].config(
             text="+", bg=self.colors["soil"], fg=self.colors["text"],
@@ -1185,7 +1170,7 @@ class Game:
 
 
 class StartMenu:
-    """Стартовое окно: ввод кода или создание новой игры с этим кодом."""
+    #стартовое окно, ввод кода или создание новой игры с этим кодом
 
     def __init__(self, root):
         self.root = root
@@ -1268,7 +1253,7 @@ class StartMenu:
             messagebox.showwarning("Слишком длинный код", "Код должен содержать не более 40 символов.")
             return
 
-        # Открываем базу, ищем код и сразу закрываем временное соединение.
+        #открываем базу, ищем код и сразу закрываем временное соединение
         database = SaveDatabase()
         try:
             saved_state = database.load(code)
