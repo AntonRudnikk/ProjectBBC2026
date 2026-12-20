@@ -54,13 +54,13 @@ class SaveDatabase: #здесь создание субдшки и всё что
     # SQLite
 
     def __init__(self, database_name="factory_saves.db"):
-        #получаем папку, в которой находится main.py.
+        #получаем папку, в которой находится main.py
         program_folder = Path(__file__).resolve().parent
 
-        #формируем путь к базе данных в этой же папке.
+        #формируем путь к базе данных в этой же папке
         database_path = program_folder / database_name
 
-        #открываем базу или создаём её, если она отсутствует.
+        #открываем базу или создаём её, если она отсутствует
         self.connection = sqlite3.connect(str(database_path))
         self.create_tables()
 
@@ -84,7 +84,7 @@ class SaveDatabase: #здесь создание субдшки и всё что
 
     def save(self, save_code, game_mode, difficulty, preset_index,
              inventory, buildings, elapsed_seconds, game_completed):
-        #создаём или обновляем сохранение.
+        #создаём или обновляем сохранение
         self.connection.execute(
             """
             INSERT INTO saves (
@@ -112,7 +112,7 @@ class SaveDatabase: #здесь создание субдшки и всё что
         self.connection.commit()
 
     def load(self, save_code):
-        #ищем сохранение и загружаем данные.
+        #ищем сохранение и загружаем данные
         cursor = self.connection.execute(
             """
             SELECT game_mode, difficulty, preset_index,
@@ -160,7 +160,7 @@ class Game:
         self.save_code = str(save_code).strip().upper()
         self.save_database = SaveDatabase()
 
-        #если сохранение найдено, берём режим и сложность из него.
+        #если сохранение найдено, берём режим и сложность из него
         if saved_state is not None:
             game_mode = saved_state["game_mode"]
             difficulty = saved_state["difficulty"] or "Лёгкая"
@@ -269,7 +269,7 @@ class Game:
             text=f"⏱ Время игры: {self.format_time(self.elapsed_seconds)}"
         )
         if not self.game_completed:
-            self.timer_task = self.loop.create_task(self._game_timer())
+            self.timer_task = self.loop.create_task(self.game_timer())
         elif self.goal_result_label is not None:
             self.goal_result_label.config(
                 text="ИГРА УЖЕ ЗАВЕРШЕНА",
@@ -278,7 +278,7 @@ class Game:
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._pump_asyncio()
-        self._refresh_building_indicators()
+        self.refresh_building_indicators()
 
     def _restore_buildings(self):
         #восстанавливаем кнопки зданий и их пр-во
@@ -288,7 +288,7 @@ class Game:
 
             #у сохранённого здания нет действующей asyncio-задачи
             building["task"] = self.loop.create_task(
-                self._production_loop(slot_index)
+                self.production_loop(slot_index)
             )
             self.slot_buttons[slot_index].config(
                 text=f'{building["icon"]}\n{building["name"]}',
@@ -352,13 +352,13 @@ class Game:
         self.root.destroy()
 
     def save_game(self):
-        """Собирает состояние игры и передаёт его классу SaveDatabase."""
+        #собираем состояние игры и передаёт его классу SaveDatabase
         buildings_data = []
         for building in self.buildings:
             if building is None:
                 buildings_data.append(None)
             else:
-                #asyncio.Task нельзя записать в JSON, поэтому сохраняем только данные здания
+                
                 saved_building = {
                     key: value for key, value in building.items()
                     if key != "task"
@@ -383,13 +383,13 @@ class Game:
 
     #-------------------------------СЕКУНДОМЕР----------------------------------------
 
-    async def _game_timer(self):
+    async def game_timer(self):
         #обновляем время игры не блокируя tkinter
         while not self.game_completed:
             await asyncio.sleep(1)
 
-            #loop.time() использует монотонные часы: системное время
-            #пользователя не влияет на продолжительность прохождения
+            #loop.time() использует монотонные часы: системное время пользователя ни на что не влияет
+
             self.elapsed_seconds = int(self.loop.time() - self.timer_started_at)
 
             if self.timer_label is not None:
@@ -408,7 +408,7 @@ class Game:
 
     #----------------------------ПРОИЗВОДСТВЕННЫЙ ЦИКЛ ЗДАНИЙ---------------------------
    
-    async def _production_loop(self, slot_index):
+    async def production_loop(self, slot_index):
         #бесконечный цикл пр-ва для здания в слоте slot_index
         while True:
             building = self.buildings[slot_index]
@@ -450,7 +450,7 @@ class Game:
                 return
             self.add_resources(outputs)
 
-    def _refresh_building_indicators(self):
+    def refresh_building_indicators(self):
         #тут кнопки зданий красятся по статусу(работаёт/ждёт/стартует)
         try:
             for i, b in enumerate(self.buildings):
@@ -470,7 +470,7 @@ class Game:
                     bg=bg,
                     activebackground=bg,
                 )
-            self.root.after(400, self._refresh_building_indicators)
+            self.root.after(400, self.refresh_building_indicators)
         except tk.TclError:
             pass
 
@@ -1001,7 +1001,7 @@ class Game:
 
             #запускаем корутину-производитель
             building["task"] = self.loop.create_task(
-                self._production_loop(slot_index)
+                self.production_loop(slot_index)
             )
 
             self.slot_buttons[slot_index].config(
